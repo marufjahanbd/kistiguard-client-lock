@@ -69,6 +69,7 @@ public class KistiFirebaseMessagingService extends FirebaseMessagingService {
 
                 // Send broadcast to close LockActivity if open
                 Intent unlockBroadcast = new Intent("com.kistiguard.ACTION_UNLOCK");
+                unlockBroadcast.setPackage(getPackageName());
                 sendBroadcast(unlockBroadcast);
 
             } else if ("REBOOT".equalsIgnoreCase(command)) {
@@ -201,5 +202,6 @@ public class KistiFirebaseMessagingService extends FirebaseMessagingService {
         // Save FCM token and send to Laravel backend via Handshake API
         SharedPreferences prefs = getSharedPreferences("kistiguard_prefs", Context.MODE_PRIVATE);
         prefs.edit().putString("fcm_token", token).apply();
+        ApiClient.sendHandshake(getApplicationContext());
     }
 }

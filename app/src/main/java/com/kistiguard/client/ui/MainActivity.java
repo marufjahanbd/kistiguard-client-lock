@@ -1,5 +1,6 @@
 package com.kistiguard.client.ui;
 
+import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.admin.DevicePolicyManager;
@@ -10,6 +11,7 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.UserManager;
@@ -21,18 +23,29 @@ import android.widget.ImageView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.annotation.NonNull;
+import androidx.core.app.ActivityCompat;
+import androidx.core.content.ContextCompat;
+
+import com.google.firebase.messaging.FirebaseMessaging;
 import com.google.zxing.BarcodeFormat;
 import com.google.zxing.common.BitMatrix;
 import com.google.zxing.qrcode.QRCodeWriter;
 import com.kistiguard.client.R;
 import com.kistiguard.client.receiver.KistiDeviceAdminReceiver;
+import com.kistiguard.client.service.ApiClient;
 import com.kistiguard.client.service.HeartbeatService;
 
 import org.json.JSONObject;
 
+import java.util.ArrayList;
+import java.util.List;
+
 public class MainActivity extends Activity {
 
     private static final int REQUEST_CODE_ENABLE_ADMIN = 1001;
+    private static final int REQUEST_CODE_OVERLAY = 1002;
+    private static final int REQUEST_CODE_PERMISSIONS = 1003;
 
     private ImageView ivDeviceQr;
     private TextView tvDeviceBrandModel;
@@ -40,6 +53,7 @@ public class MainActivity extends Activity {
     private TextView tvDeviceOs;
     private TextView tvAdminStatus;
     private Button btnActivateAdmin;
+    private Button btnActivateOverlay;
     private Button btnHideAndProtect;
 
     @Override
@@ -52,6 +66,7 @@ public class MainActivity extends Activity {
         // If device is already enrolled and stealth active, keep icon hidden and finish
         if (isEnrolled) {
             startHeartbeatService();
+            syncFcmAndHandshake();
             hideLauncherIcon();
             finish();
             return;
@@ -65,15 +80,26 @@ public class MainActivity extends Activity {
         tvDeviceOs = findViewById(R.id.tvDeviceOs);
         tvAdminStatus = findViewById(R.id.tvAdminStatus);
         btnActivateAdmin = findViewById(R.id.btnActivateAdmin);
+        btnActivateOverlay = findViewById(R.id.btnActivateOverlay);
         btnHideAndProtect = findViewById(R.id.btnHideAndProtect);
 
+        requestRequiredPermissions();
         initDevicePairingQr();
         checkAdminStatus();
+        syncFcmAndHandshake();
+        startHeartbeatService();
 
         btnActivateAdmin.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 promptDeviceAdmin();
+            }
+        });
+
+        btnActivateOverlay.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                promptOverlayPermission();
             }
         });
 
@@ -89,6 +115,51 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         checkAdminStatus();
+    }
+
+    private void requestRequiredPermissions() {
+        List<String> needed = new ArrayList<>();
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED) {
+            needed.add(Manifest.permission.READ_PHONE_STATE);
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            needed.add(Manifest.permission.ACCESS_FINE_LOCATION);
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
+            needed.add(Manifest.permission.CALL_PHONE);
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                needed.add(Manifest.permission.POST_NOTIFICATIONS);
+            }
+        }
+        if (!needed.isEmpty()) {
+            ActivityCompat.requestPermissions(this, needed.toArray(new String[0]), REQUEST_CODE_PERMISSIONS);
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQUEST_CODE_PERMISSIONS) {
+            initDevicePairingQr();
+            syncFcmAndHandshake();
+        }
+    }
+
+    private void syncFcmAndHandshake() {
+        try {
+            FirebaseMessaging.getInstance().getToken().addOnCompleteListener(task -> {
+                if (task.isSuccessful() && task.getResult() != null) {
+                    String token = task.getResult();
+                    SharedPreferences prefs = getSharedPreferences("kistiguard_prefs", Context.MODE_PRIVATE);
+                    prefs.edit().putString("fcm_token", token).apply();
+                }
+                ApiClient.sendHandshake(getApplicationContext());
+            });
+        } catch (Exception e) {
+            ApiClient.sendHandshake(getApplicationContext());
+        }
     }
 
     /**
@@ -107,7 +178,7 @@ public class MainActivity extends Activity {
         // Attempt Telephony IMEI if permission or privileged access exists
         try {
             TelephonyManager tm = (TelephonyManager) getSystemService(Context.TELEPHONY_SERVICE);
-            if (tm != null && checkSelfPermission(android.Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED) {
+            if (tm != null && checkSelfPermission(Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     String primaryImei = tm.getImei(0);
                     if (primaryImei != null && !primaryImei.isEmpty()) {
@@ -125,6 +196,10 @@ public class MainActivity extends Activity {
                 }
             }
         } catch (Exception ignored) {}
+
+        // Persist device identifier so HeartbeatService & Handshake use the exact same ID
+        SharedPreferences prefs = getSharedPreferences("kistiguard_prefs", Context.MODE_PRIVATE);
+        prefs.edit().putString("device_imei", imei1).apply();
 
         tvDeviceBrandModel.setText("মডেল: " + brand + " " + model);
         tvDeviceId.setText("IMEI / ID: " + imei1);
@@ -170,15 +245,21 @@ public class MainActivity extends Activity {
     private void checkAdminStatus() {
         DevicePolicyManager dpm = (DevicePolicyManager) getSystemService(Context.DEVICE_POLICY_SERVICE);
         ComponentName adminComponent = new ComponentName(this, KistiDeviceAdminReceiver.class);
+        boolean adminOk = (dpm != null && dpm.isAdminActive(adminComponent));
+        boolean overlayOk = (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) || Settings.canDrawOverlays(this);
 
-        if (dpm != null && dpm.isAdminActive(adminComponent)) {
-            tvAdminStatus.setText("✅ ডিভাইস অ্যাডমিন সক্রিয় রয়েছে (সফল)");
+        btnActivateAdmin.setVisibility(adminOk ? View.GONE : View.VISIBLE);
+        btnActivateOverlay.setVisibility(overlayOk ? View.GONE : View.VISIBLE);
+
+        if (adminOk && overlayOk) {
+            tvAdminStatus.setText("✅ সব পারমিশন সক্রিয় রয়েছে (সফল)");
             tvAdminStatus.setTextColor(Color.parseColor("#10b981"));
-            btnActivateAdmin.setVisibility(View.GONE);
-        } else {
+        } else if (!adminOk) {
             tvAdminStatus.setText("⚠️ ডিভাইস অ্যাডমিন পারমিশন প্রয়োজন");
             tvAdminStatus.setTextColor(Color.parseColor("#f59e0b"));
-            btnActivateAdmin.setVisibility(View.VISIBLE);
+        } else {
+            tvAdminStatus.setText("⚠️ স্ক্রিন ওভারলে পারমিশন প্রয়োজন");
+            tvAdminStatus.setTextColor(Color.parseColor("#f59e0b"));
         }
     }
 
@@ -191,14 +272,23 @@ public class MainActivity extends Activity {
         startActivityForResult(intent, REQUEST_CODE_ENABLE_ADMIN);
     }
 
+    private void promptOverlayPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
+            Toast.makeText(this, "অনুগ্রহ করে 'Allow display over other apps' চালু করুন", Toast.LENGTH_LONG).show();
+            Intent intent = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:" + getPackageName()));
+            startActivityForResult(intent, REQUEST_CODE_OVERLAY);
+        }
+    }
+
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == REQUEST_CODE_ENABLE_ADMIN) {
+        if (requestCode == REQUEST_CODE_ENABLE_ADMIN || requestCode == REQUEST_CODE_OVERLAY) {
             checkAdminStatus();
             DevicePolicyManager dpm = (DevicePolicyManager) getSystemService(Context.DEVICE_POLICY_SERVICE);
             ComponentName adminComponent = new ComponentName(this, KistiDeviceAdminReceiver.class);
-            if (dpm != null && dpm.isAdminActive(adminComponent)) {
+            if (requestCode == REQUEST_CODE_ENABLE_ADMIN && dpm != null && dpm.isAdminActive(adminComponent)) {
                 applyAntiTamperPolicies(dpm, adminComponent);
                 Toast.makeText(this, "ডিভাইস অ্যাডমিন সক্রিয় হয়েছে!", Toast.LENGTH_SHORT).show();
             }
@@ -214,8 +304,14 @@ public class MainActivity extends Activity {
             return;
         }
 
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
+            promptOverlayPermission();
+            return;
+        }
+
         applyAntiTamperPolicies(dpm, adminComponent);
         startHeartbeatService();
+        syncFcmAndHandshake();
 
         SharedPreferences prefs = getSharedPreferences("kistiguard_prefs", Context.MODE_PRIVATE);
         prefs.edit().putBoolean("is_enrolled", true).apply();
@@ -226,11 +322,15 @@ public class MainActivity extends Activity {
     }
 
     private void startHeartbeatService() {
-        Intent serviceIntent = new Intent(this, HeartbeatService.class);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            startForegroundService(serviceIntent);
-        } else {
-            startService(serviceIntent);
+        try {
+            Intent serviceIntent = new Intent(this, HeartbeatService.class);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(serviceIntent);
+            } else {
+                startService(serviceIntent);
+            }
+        } catch (Exception e) {
+            e.printStackTrace();
         }
     }
 

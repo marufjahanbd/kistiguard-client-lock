@@ -143,6 +143,17 @@
                 android:backgroundTint="#2563eb" />
 
             <Button
+                android:id="@+id/btnActivateOverlay"
+                android:layout_width="match_parent"
+                android:layout_height="46dp"
+                android:text="📲 স্ক্রিন ওভারলে পারমিশন দিন (লক এর জন্য)"
+                android:textColor="#ffffff"
+                android:textSize="12sp"
+                android:textStyle="bold"
+                android:layout_marginTop="8dp"
+                android:backgroundTint="#7c3aed" />
+
+            <Button
                 android:id="@+id/btnHideAndProtect"
                 android:layout_width="match_parent"
                 android:layout_height="46dp"

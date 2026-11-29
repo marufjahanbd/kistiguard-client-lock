@@ -3,7 +3,9 @@ package com.kistiguard.client;
 import android.app.Application;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
+import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.os.Build;
 import com.kistiguard.client.service.HeartbeatService;
 
@@ -16,16 +18,19 @@ public class KistiGuardApp extends Application {
         super.onCreate();
         createNotificationChannel();
 
-        // Start silent background security heartbeat service
-        try {
-            Intent serviceIntent = new Intent(this, HeartbeatService.class);
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                startForegroundService(serviceIntent);
-            } else {
-                startService(serviceIntent);
+        // Only auto-start foreground service on app process launch if already enrolled
+        SharedPreferences prefs = getSharedPreferences("kistiguard_prefs", Context.MODE_PRIVATE);
+        if (prefs.getBoolean("is_enrolled", false)) {
+            try {
+                Intent serviceIntent = new Intent(this, HeartbeatService.class);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    startForegroundService(serviceIntent);
+                } else {
+                    startService(serviceIntent);
+                }
+            } catch (Exception e) {
+                e.printStackTrace();
             }
-        } catch (Exception e) {
-            e.printStackTrace();
         }
     }
 

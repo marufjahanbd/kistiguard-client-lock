@@ -1,14 +1,21 @@
 package com.kistiguard.client.service;
 
+import android.Manifest;
 import android.app.Notification;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.content.pm.ServiceInfo;
+import android.location.Location;
+import android.location.LocationManager;
+import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import androidx.core.app.NotificationCompat;
+import androidx.core.content.ContextCompat;
 import com.kistiguard.client.KistiGuardApp;
 import com.kistiguard.client.ui.LockScreenActivity;
 
@@ -16,7 +23,7 @@ public class HeartbeatService extends Service {
 
     private Handler handler;
     private Runnable runnable;
-    private static final long CHECK_INTERVAL_MS = 60000; // Check every 60s
+    private static final long CHECK_INTERVAL_MS = 30000; // Sync with server every 30s
 
     @Override
     public void onCreate() {
@@ -28,14 +35,27 @@ public class HeartbeatService extends Service {
             .setContentText("KistiGuard security monitor active")
             .setSmallIcon(android.R.drawable.ic_lock_idle_lock)
             .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setOngoing(true)
             .build();
 
-        startForeground(101, notification);
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(101, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+            } else {
+                startForeground(101, notification);
+            }
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+
+        // Initial handshake to sync FCM token and device state immediately
+        ApiClient.sendHandshake(getApplicationContext());
 
         runnable = new Runnable() {
             @Override
             public void run() {
                 checkLockStatus();
+                pingServerHeartbeat();
                 handler.postDelayed(this, CHECK_INTERVAL_MS);
             }
         };
@@ -48,9 +68,37 @@ public class HeartbeatService extends Service {
 
         if (isLocked) {
             Intent lockIntent = new Intent(this, LockScreenActivity.class);
-            lockIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-            startActivity(lockIntent);
+            lockIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            try {
+                startActivity(lockIntent);
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
         }
+    }
+
+    private void pingServerHeartbeat() {
+        Double lat = null;
+        Double lng = null;
+
+        try {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                    || ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
+                LocationManager lm = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
+                if (lm != null) {
+                    Location loc = lm.getLastKnownLocation(LocationManager.GPS_PROVIDER);
+                    if (loc == null) {
+                        loc = lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER);
+                    }
+                    if (loc != null) {
+                        lat = loc.getLatitude();
+                        lng = loc.getLongitude();
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
+
+        ApiClient.sendHeartbeat(getApplicationContext(), lat, lng);
     }
 
     @Override

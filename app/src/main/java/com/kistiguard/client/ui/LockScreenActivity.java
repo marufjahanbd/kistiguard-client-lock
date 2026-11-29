@@ -62,14 +62,19 @@ public class LockScreenActivity extends Activity {
 
         loadLockDetails();
 
-        // Listen for remote unlock broadcast
+        // Listen for remote unlock broadcast (Android 14+ safe)
         unlockReceiver = new BroadcastReceiver() {
             @Override
             public void onReceive(Context context, Intent intent) {
                 finish(); // Dismiss lock screen
             }
         };
-        registerReceiver(unlockReceiver, new IntentFilter("com.kistiguard.ACTION_UNLOCK"));
+        androidx.core.content.ContextCompat.registerReceiver(
+                this,
+                unlockReceiver,
+                new IntentFilter("com.kistiguard.ACTION_UNLOCK"),
+                androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
+        );
     }
 
     private void loadLockDetails() {
