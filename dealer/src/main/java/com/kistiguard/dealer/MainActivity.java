@@ -58,6 +58,9 @@ public class MainActivity extends AppCompatActivity {
     private View layoutError;
     private Button btnRetry;
 
+    private FrameLayout activePopupContainer;
+    private WebView activePopupWebView;
+
     private ValueCallback<Uri[]> filePathCallback;
     private PermissionRequest pendingPermissionRequest;
 
@@ -112,12 +115,6 @@ public class MainActivity extends AppCompatActivity {
         settings.setAllowFileAccess(true);
         settings.setAllowContentAccess(true);
 
-        // =====================================================================
-        // FULLSCREEN PAYMENT GATEWAY FIX (bKash / SSLCOMMERZ)
-        // setUseWideViewPort(true) + setLoadWithOverviewMode(true) ensures the
-        // payment page fills the entire WebView without grey side-bars.
-        // setSupportMultipleWindows(true) allows bKash window.open() popup to work.
-        // =====================================================================
         settings.setUseWideViewPort(true);
         settings.setLoadWithOverviewMode(true);
         settings.setLayoutAlgorithm(WebSettings.LayoutAlgorithm.NORMAL);
@@ -131,23 +128,14 @@ public class MainActivity extends AppCompatActivity {
         settings.setCacheMode(WebSettings.LOAD_DEFAULT);
         settings.setMediaPlaybackRequiresUserGesture(false);
 
-        // Session Cookie persistence across restarts
         CookieManager cookieManager = CookieManager.getInstance();
         cookieManager.setAcceptCookie(true);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
             cookieManager.setAcceptThirdPartyCookies(webView, true);
         }
 
-        // Native Android Biometric Javascript Interface
         webView.addJavascriptInterface(new BiometricBridge(), "AndroidBiometric");
 
-        // =====================================================================
-        // APK DOWNLOAD FIX
-        // Android WebView cannot download files on its own. setDownloadListener
-        // intercepts <a href="...apk" download> clicks and routes them through
-        // the system DownloadManager, which saves the file to Downloads/ and
-        // shows a notification when complete.
-        // =====================================================================
         webView.setDownloadListener(new DownloadListener() {
             @Override
             public void onDownloadStart(String url, String userAgent,
@@ -168,7 +156,6 @@ public class MainActivity extends AppCompatActivity {
                 }
             }
 
-            // Camera / Microphone permission from HTML5 (html5-qrcode / getUserMedia)
             @Override
             public void onPermissionRequest(final PermissionRequest request) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
@@ -189,16 +176,27 @@ public class MainActivity extends AppCompatActivity {
                 }
             }
 
-            // =====================================================================
-            // PAYMENT POPUP FULLSCREEN FIX
-            // bKash and SSLCOMMERZ open their confirmation pages via window.open()
-            // or target="_blank". Without onCreateWindow the popup is silently
-            // dropped. Here we show it fullscreen inside a FrameLayout overlay.
-            // =====================================================================
+            /**
+             * Handles target="_blank" and window.open() safely:
+             * - Special URLs (APK download, WhatsApp, tel:, YouTube) are handled natively without opening a blank popup.
+             * - Payment/web popups open as a non-destructive fullscreen overlay on top of the main WebView.
+             */
             @Override
             public boolean onCreateWindow(WebView view, boolean isDialog,
                                           boolean isUserGesture, android.os.Message resultMsg) {
-                WebView popupWebView = new WebView(MainActivity.this);
+                // Check if the tapped link is a special URL (APK, WhatsApp, tel, etc.)
+                WebView.HitTestResult hit = view.getHitTestResult();
+                if (hit != null && hit.getExtra() != null) {
+                    String tappedUrl = hit.getExtra();
+                    if (handleSpecialUrls(tappedUrl) || isExternalBrowserUrl(tappedUrl)) {
+                        if (isExternalBrowserUrl(tappedUrl)) {
+                            openExternalBrowser(tappedUrl);
+                        }
+                        return false;
+                    }
+                }
+
+                final WebView popupWebView = new WebView(MainActivity.this);
                 WebSettings ps = popupWebView.getSettings();
                 ps.setJavaScriptEnabled(true);
                 ps.setDomStorageEnabled(true);
@@ -212,21 +210,45 @@ public class MainActivity extends AppCompatActivity {
                 }
                 popupWebView.setBackgroundColor(0xFFFFFFFF);
 
+                popupWebView.setDownloadListener(new DownloadListener() {
+                    @Override
+                    public void onDownloadStart(String url, String userAgent,
+                                                String contentDisposition, String mimeType, long contentLength) {
+                        handleApkDownload(url);
+                        closePopupOverlay();
+                    }
+                });
+
                 popupWebView.setWebViewClient(new WebViewClient() {
                     @Override
                     public boolean shouldOverrideUrlLoading(WebView v, String url) {
-                        return handleSpecialUrls(url);
+                        if (handleSpecialUrls(url)) {
+                            closePopupOverlay();
+                            return true;
+                        }
+                        return false;
                     }
+
                     @Override
                     public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest req) {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                            return handleSpecialUrls(req.getUrl().toString());
+                            String url = req.getUrl().toString();
+                            if (handleSpecialUrls(url)) {
+                                closePopupOverlay();
+                                return true;
+                            }
                         }
                         return false;
                     }
                 });
 
-                // Full-screen container
+                popupWebView.setWebChromeClient(new WebChromeClient() {
+                    @Override
+                    public void onCloseWindow(WebView window) {
+                        closePopupOverlay();
+                    }
+                });
+
                 FrameLayout container = new FrameLayout(MainActivity.this);
                 container.setBackgroundColor(0xFFFFFFFF);
                 FrameLayout.LayoutParams fill = new FrameLayout.LayoutParams(
@@ -234,7 +256,6 @@ public class MainActivity extends AppCompatActivity {
                         ViewGroup.LayoutParams.MATCH_PARENT);
                 container.addView(popupWebView, fill);
 
-                // Close / back button at bottom-left
                 Button closeBtn = new Button(MainActivity.this);
                 closeBtn.setText("← ফিরে যান");
                 closeBtn.setTextColor(0xFFFFFFFF);
@@ -251,32 +272,15 @@ public class MainActivity extends AppCompatActivity {
                 closeBtn.setOnClickListener(new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
-                        // Restore normal view
-                        setContentView(R.layout.activity_main);
-                        webView = findViewById(R.id.webView);
-                        swipeRefresh = findViewById(R.id.swipeRefresh);
-                        progressBar = findViewById(R.id.progressBar);
-                        layoutError = findViewById(R.id.layoutError);
-                        btnRetry = findViewById(R.id.btnRetry);
-                        swipeRefresh.setColorSchemeColors(0xFF2563EB);
-                        swipeRefresh.setOnRefreshListener(new SwipeRefreshLayout.OnRefreshListener() {
-                            @Override
-                            public void onRefresh() { webView.reload(); }
-                        });
-                        btnRetry.setOnClickListener(new View.OnClickListener() {
-                            @Override
-                            public void onClick(View vv) {
-                                layoutError.setVisibility(View.GONE);
-                                webView.setVisibility(View.VISIBLE);
-                                webView.reload();
-                            }
-                        });
-                        initWebView();
-                        webView.loadUrl(TARGET_URL);
+                        closePopupOverlay();
                     }
                 });
 
-                setContentView(container);
+                closePopupOverlay();
+                ViewGroup rootView = findViewById(android.R.id.content);
+                rootView.addView(container, fill);
+                activePopupContainer = container;
+                activePopupWebView = popupWebView;
 
                 WebView.WebViewTransport transport = (WebView.WebViewTransport) resultMsg.obj;
                 transport.setWebView(popupWebView);
@@ -284,7 +288,6 @@ public class MainActivity extends AppCompatActivity {
                 return true;
             }
 
-            // File Chooser for Image/Document Uploads
             @Override
             public boolean onShowFileChooser(WebView wv, ValueCallback<Uri[]> cb,
                                              FileChooserParams params) {
@@ -350,11 +353,33 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
-    /**
-     * Routes APK download URLs to Android DownloadManager.
-     * WebView cannot download files on its own — DownloadManager handles it
-     * natively, shows a system notification, and saves to Downloads/.
-     */
+    private void closePopupOverlay() {
+        if (activePopupWebView != null) {
+            try {
+                activePopupWebView.stopLoading();
+                activePopupWebView.destroy();
+            } catch (Exception ignored) {}
+            activePopupWebView = null;
+        }
+        if (activePopupContainer != null) {
+            ViewGroup rootView = findViewById(android.R.id.content);
+            rootView.removeView(activePopupContainer);
+            activePopupContainer = null;
+        }
+    }
+
+    private boolean isExternalBrowserUrl(String url) {
+        if (url == null) return false;
+        return url.contains("youtube.com") || url.contains("youtu.be")
+                || url.contains("facebook.com") || url.contains("fb.com");
+    }
+
+    private void openExternalBrowser(String url) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+        } catch (Exception ignored) {}
+    }
+
     private void handleApkDownload(String url) {
         try {
             Toast.makeText(this, "APK ডাউনলোড শুরু হচ্ছে...", Toast.LENGTH_SHORT).show();
@@ -373,16 +398,10 @@ public class MainActivity extends AppCompatActivity {
                 Toast.makeText(this, "✓ ডাউনলোড শুরু হয়েছে! নোটিফিকেশন বারে দেখুন।", Toast.LENGTH_LONG).show();
             }
         } catch (Exception e) {
-            // Fallback to external browser
-            try {
-                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
-            } catch (Exception ignored) {}
+            openExternalBrowser(url);
         }
     }
 
-    /**
-     * Native Android Biometric Prompt Bridge — exposed to WebView JS as window.AndroidBiometric
-     */
     public class BiometricBridge {
 
         @JavascriptInterface
@@ -477,22 +496,47 @@ public class MainActivity extends AppCompatActivity {
 
         // Phone dialer
         if (url.startsWith("tel:")) {
-            startActivity(new Intent(Intent.ACTION_DIAL, Uri.parse(url)));
+            try {
+                startActivity(new Intent(Intent.ACTION_DIAL, Uri.parse(url)));
+            } catch (Exception ignored) {}
             return true;
         }
 
         // WhatsApp / Mail
         if (url.startsWith("mailto:") || url.contains("wa.me") || url.startsWith("whatsapp:")) {
-            try {
-                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
-                return true;
-            } catch (Exception ignored) {}
+            openExternalBrowser(url);
+            return true;
         }
 
         // APK download — route to DownloadManager
         if (url.endsWith(".apk") || url.contains("kistiguard-client.apk")
                 || url.contains("/download/kistiguard") || url.contains("/downloads/kistiguard")) {
             handleApkDownload(url);
+            return true;
+        }
+
+        // Intent / Deep-link URLs (bKash / Nagad app intents)
+        if (url.startsWith("intent://")) {
+            try {
+                Intent intent = Intent.parseUri(url, Intent.URI_INTENT_SCHEME);
+                if (intent != null) {
+                    if (intent.resolveActivity(getPackageManager()) != null) {
+                        startActivity(intent);
+                        return true;
+                    }
+                    String fallbackUrl = intent.getStringExtra("browser_fallback_url");
+                    if (fallbackUrl != null) {
+                        webView.loadUrl(fallbackUrl);
+                        return true;
+                    }
+                }
+            } catch (Exception ignored) {}
+            return true;
+        }
+
+        // Other non-HTTP custom schemes (e.g. bkash://, nagad://)
+        if (!url.startsWith("http://") && !url.startsWith("https://") && !url.startsWith("about:") && !url.startsWith("javascript:")) {
+            openExternalBrowser(url);
             return true;
         }
 
@@ -553,6 +597,14 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     public void onBackPressed() {
+        if (activePopupWebView != null) {
+            if (activePopupWebView.canGoBack()) {
+                activePopupWebView.goBack();
+            } else {
+                closePopupOverlay();
+            }
+            return;
+        }
         if (webView.canGoBack()) {
             webView.goBack();
         } else {

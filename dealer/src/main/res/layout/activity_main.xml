@@ -56,7 +56,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="@string/no_internet"
-            android:textColor="#ffffff"
+            android:textColor="#0f172a"
             android:textSize="20sp"
             android:textStyle="bold"
             android:layout_marginBottom="10dp" />
@@ -65,7 +65,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="@string/check_internet"
-            android:textColor="#94a3b8"
+            android:textColor="#475569"
             android:textSize="14sp"
             android:gravity="center"
             android:layout_marginBottom="28dp" />
