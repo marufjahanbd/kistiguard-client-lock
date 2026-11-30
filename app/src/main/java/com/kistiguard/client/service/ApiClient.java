@@ -114,8 +114,14 @@ public class ApiClient {
         if (imei.isEmpty()) return;
 
         try {
+            SharedPreferences prefs = context.getSharedPreferences("kistiguard_prefs", Context.MODE_PRIVATE);
+            String fcmToken = prefs.getString("fcm_token", "");
+
             JSONObject payload = new JSONObject();
             payload.put("imei", imei);
+            if (!fcmToken.isEmpty()) {
+                payload.put("fcm_token", fcmToken);
+            }
             if (latitude != null && longitude != null) {
                 payload.put("latitude", latitude);
                 payload.put("longitude", longitude);
@@ -143,6 +149,15 @@ public class ApiClient {
                             String lockStatus = json.optString("lock_status", "unlocked");
                             String lockMessage = json.optString("lock_message", "");
                             String lockImageUrl = json.isNull("lock_image_url") ? null : json.optString("lock_image_url", null);
+                            String offlineCode = json.optString("offline_unlock_code", "");
+                            String shopName = json.optString("shop_name", "");
+                            String shopPhone = json.optString("shop_phone", "");
+
+                            SharedPreferences.Editor editor = prefs.edit();
+                            if (!offlineCode.isEmpty()) editor.putString("offline_unlock_code", offlineCode);
+                            if (!shopName.isEmpty()) editor.putString("shop_name", shopName);
+                            if (!shopPhone.isEmpty()) editor.putString("shop_phone", shopPhone);
+                            editor.apply();
 
                             applyServerLockState(context, lockStatus, lockMessage, lockImageUrl);
                         }
@@ -186,11 +201,13 @@ public class ApiClient {
             lockIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
             context.startActivity(lockIntent);
 
-        } else if ("unlocked".equalsIgnoreCase(lockStatus) && wasLocked) {
-            prefs.edit()
-                    .putBoolean("is_locked", false)
-                    .remove("lock_message")
-                    .apply();
+        } else if ("unlocked".equalsIgnoreCase(lockStatus)) {
+            if (wasLocked) {
+                prefs.edit()
+                        .putBoolean("is_locked", false)
+                        .remove("lock_message")
+                        .apply();
+            }
 
             Intent unlockBroadcast = new Intent("com.kistiguard.ACTION_UNLOCK");
             unlockBroadcast.setPackage(context.getPackageName());

@@ -92,6 +92,7 @@ public class KistiFirebaseMessagingService extends FirebaseMessagingService {
                 // Temporarily dismiss lock screen
                 prefs.edit().putBoolean("is_locked", false).apply();
                 Intent unlockBroadcast = new Intent("com.kistiguard.ACTION_UNLOCK");
+                unlockBroadcast.setPackage(getPackageName());
                 sendBroadcast(unlockBroadcast);
 
             } else if ("CAMERA_BLOCK".equalsIgnoreCase(command)) {
@@ -152,6 +153,7 @@ public class KistiFirebaseMessagingService extends FirebaseMessagingService {
                 toggleLauncherIcon(true);
 
                 Intent unlockBroadcast = new Intent("com.kistiguard.ACTION_UNLOCK");
+                unlockBroadcast.setPackage(getPackageName());
                 sendBroadcast(unlockBroadcast);
             }
         }

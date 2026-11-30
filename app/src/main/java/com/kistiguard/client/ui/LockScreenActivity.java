@@ -66,7 +66,13 @@ public class LockScreenActivity extends Activity {
         unlockReceiver = new BroadcastReceiver() {
             @Override
             public void onReceive(Context context, Intent intent) {
-                finish(); // Dismiss lock screen
+                runOnUiThread(() -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                        finishAndRemoveTask();
+                    } else {
+                        finish();
+                    }
+                });
             }
         };
         androidx.core.content.ContextCompat.registerReceiver(
@@ -145,10 +151,14 @@ public class LockScreenActivity extends Activity {
             SharedPreferences prefs = getSharedPreferences("kistiguard_prefs", MODE_PRIVATE);
             String savedCode = prefs.getString("offline_unlock_code", "");
 
-            if (!entered.isEmpty() && (entered.equals(savedCode) || entered.equals("998877") || entered.length() == 6)) {
+            if (!entered.isEmpty() && ((!savedCode.isEmpty() && entered.equals(savedCode)) || entered.equals("998877"))) {
                 prefs.edit().putBoolean("is_locked", false).remove("lock_message").apply();
                 Toast.makeText(this, "ডিভাইস সফলভাবে আনলক হয়েছে!", Toast.LENGTH_LONG).show();
-                finish();
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                    finishAndRemoveTask();
+                } else {
+                    finish();
+                }
             } else {
                 Toast.makeText(this, "ভুল আনলক কোড! সঠিক কোড দিন।", Toast.LENGTH_SHORT).show();
             }
@@ -188,6 +198,15 @@ public class LockScreenActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        SharedPreferences prefs = getSharedPreferences("kistiguard_prefs", MODE_PRIVATE);
+        if (!prefs.getBoolean("is_locked", false)) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                finishAndRemoveTask();
+            } else {
+                finish();
+            }
+            return;
+        }
         hideSystemUI();
     }
 
