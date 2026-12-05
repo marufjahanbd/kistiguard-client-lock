@@ -17,10 +17,6 @@ android {
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
 
         // BuildConfig fields for configurable values
-        buildConfigField "String", "BASE_URL", "\"https://kistiguard.bartamanict.com/api/client\""
-        buildConfigField "int", "HEARTBEAT_INTERVAL_SECONDS", "30"
-        buildConfigField "int", "OKHTTP_CONNECT_TIMEOUT_SECONDS", "15"
-        buildConfigField "int", "OKHTTP_READ_TIMEOUT_SECONDS", "15"
     }
 
     buildFeatures {
@@ -31,10 +27,17 @@ android {
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            buildConfigField "String", "BASE_URL", "\"https://kistiguard.bartamanict.com/api/client\""
+            buildConfigField "int", "HEARTBEAT_INTERVAL_SECONDS", "30"
+            buildConfigField "int", "OKHTTP_CONNECT_TIMEOUT_SECONDS", "15"
+            buildConfigField "int", "OKHTTP_READ_TIMEOUT_SECONDS", "15"
         }
         debug {
             // Can override BASE_URL for local testing
             buildConfigField "String", "BASE_URL", "\"https://kistiguard.bartamanict.com/api/client\""
+            buildConfigField "int", "HEARTBEAT_INTERVAL_SECONDS", "30"
+            buildConfigField "int", "OKHTTP_CONNECT_TIMEOUT_SECONDS", "15"
+            buildConfigField "int", "OKHTTP_READ_TIMEOUT_SECONDS", "15"
         }
     }
     compileOptions {
