@@ -33,6 +33,7 @@ import com.google.zxing.common.BitMatrix;
 import com.google.zxing.qrcode.QRCodeWriter;
 import com.kistiguard.client.R;
 import com.kistiguard.client.receiver.KistiDeviceAdminReceiver;
+import com.kistiguard.client.BuildConfig;
 import com.kistiguard.client.service.ApiClient;
 import com.kistiguard.client.service.HeartbeatService;
 

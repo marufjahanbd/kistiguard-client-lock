@@ -2,4 +2,17 @@
     <string name="app_name">KistiGuard Protection</string>
     <string name="device_admin_label">KistiGuard EMI Security</string>
     <string name="device_admin_description">Protects your installment device and manages EMI payment security.</string>
+
+    <!-- Lock Screen Strings -->
+    <string name="lock_default_message">আপনার কিস্তি বকেয়া রয়েছে! অবিলম্বে দোকানে এসে কিস্তি পরিশোধ করে ফোন আনলক করুন।</string>
+    <string name="lock_shop_phone_prefix">দোকানের মোবাইল: </string>
+    <string name="offline_unlock_title">জরুরি অফলাইন আনলক কোড</string>
+    <string name="offline_unlock_message">দোকানদার কর্তৃক প্রদত্ত ৬-সংখ্যার জরুরি আনলক পিন প্রবেশ করান:</string>
+    <string name="offline_unlock_hint">৬ ডিজিটের পিন (e.g. 123456)</string>
+    <string name="offline_unlock_button">আনলক করুন</string>
+    <string name="offline_unlock_cancel">বাতিল</string>
+    <string name="offline_code_not_set">অফলাইন আনলক কোড সেট করা নেই। দোকানদার থেকে যোগাযোগ করুন।</string>
+    <string name="offline_unlock_success">ডিভাইস সফলভাবে আনলক হয়েছে!</string>
+    <string name="offline_unlock_failed">ভুল আনলক কোড! সঠিক কোড দিন।</string>
+    <string name="call_shop_button">📞 দোকানীকে কল করুন (%s)</string>
 </resources>

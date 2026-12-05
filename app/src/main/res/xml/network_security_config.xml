@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- Block all cleartext traffic (HTTP) -->
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+
+    <!-- Domain-specific configuration for API endpoints -->
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">kistiguard.bartamanict.com</domain>
+        <domain includeSubdomains="true">api.kistiguard.com</domain>
+
+        <!-- Certificate pinning for production - replace with actual SHA-256 pins -->
+        <!-- Generate pins with: openssl s_client -servername kistiguard.bartamanict.com -connect kistiguard.bartamanict.com:443 </dev/null | openssl x509 -pubkey -noout | openssl rsa -pubin -outform der | openssl dgst -sha256 -binary | openssl base64 -->
+        <pin-set expiration="2026-12-31">
+            <!-- Example pins - REPLACE WITH YOUR ACTUAL CERTIFICATE PINS -->
+            <!-- <pin digest="SHA-256">YOUR_ACTUAL_PIN_HERE</pin> -->
+            <!-- <pin digest="SHA-256">YOUR_BACKUP_PIN_HERE</pin> -->
+        </pin-set>
+    </domain-config>
+
+    <!-- Debug overrides for development testing (only in debug build) -->
+    <debug-overrides>
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </debug-overrides>
+</network-security-config>

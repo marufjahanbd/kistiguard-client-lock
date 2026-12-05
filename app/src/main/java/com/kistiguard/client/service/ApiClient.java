@@ -9,6 +9,7 @@ import android.os.Build;
 import android.provider.Settings;
 import android.util.Log;
 
+import com.kistiguard.client.BuildConfig;
 import com.kistiguard.client.receiver.KistiDeviceAdminReceiver;
 import com.kistiguard.client.ui.LockScreenActivity;
 
@@ -28,13 +29,21 @@ import okhttp3.Response;
 public class ApiClient {
 
     private static final String TAG = "KistiGuardAPI";
-    private static final String BASE_URL = "https://kistiguard.bartamanict.com/api/client";
     private static final MediaType JSON = MediaType.get("application/json; charset=utf-8");
 
+    // Use BuildConfig for configurable BASE_URL (set in build.gradle)
+    private static final String BASE_URL = BuildConfig.BASE_URL;
+
+    // Track lock state to prevent duplicate lockNow() calls
+    private static volatile boolean isLockCommandInProgress = false;
+    private static volatile long lastLockCommandTime = 0;
+    private static final long LOCK_COMMAND_DEBOUNCE_MS = 2000; // 2 seconds debounce
+
     private static final OkHttpClient client = new OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(15, TimeUnit.SECONDS)
-            .writeTimeout(15, TimeUnit.SECONDS)
+            .connectTimeout(BuildConfig.OKHTTP_CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .readTimeout(BuildConfig.OKHTTP_READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .writeTimeout(BuildConfig.OKHTTP_READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
             .build();
 
     public static String getDeviceImei(Context context) {
@@ -49,7 +58,10 @@ public class ApiClient {
 
     public static void sendHandshake(final Context context) {
         String imei = getDeviceImei(context);
-        if (imei.isEmpty()) return;
+        if (imei.isEmpty()) {
+            Log.w(TAG, "Handshake skipped: IMEI is empty");
+            return;
+        }
 
         SharedPreferences prefs = context.getSharedPreferences("kistiguard_prefs", Context.MODE_PRIVATE);
         String fcmToken = prefs.getString("fcm_token", "");
@@ -71,39 +83,19 @@ public class ApiClient {
                     .addHeader("Accept", "application/json")
                     .build();
 
-            client.newCall(request).enqueue(new Callback() {
+            // Execute with retry logic
+            executeWithRetry(context, request, "Handshake", new ApiCallback() {
                 @Override
-                public void onFailure(Call call, IOException e) {
-                    Log.e(TAG, "Handshake failed: " + e.getMessage());
+                public void onSuccess(Context ctx, JSONObject json) {
+                    handleServerResponse(ctx, json);
                 }
 
                 @Override
-                public void onResponse(Call call, Response response) throws IOException {
-                    try {
-                        String respStr = response.body() != null ? response.body().string() : "";
-                        if (response.isSuccessful() && !respStr.isEmpty()) {
-                            JSONObject json = new JSONObject(respStr);
-                            String lockStatus = json.optString("lock_status", "unlocked");
-                            String lockMessage = json.optString("lock_message", "");
-                            String offlineCode = json.optString("offline_unlock_code", "");
-                            String shopName = json.optString("shop_name", "");
-                            String shopPhone = json.optString("shop_phone", "");
-
-                            SharedPreferences.Editor editor = prefs.edit();
-                            if (!offlineCode.isEmpty()) editor.putString("offline_unlock_code", offlineCode);
-                            if (!shopName.isEmpty()) editor.putString("shop_name", shopName);
-                            if (!shopPhone.isEmpty()) editor.putString("shop_phone", shopPhone);
-                            editor.apply();
-
-                            applyServerLockState(context, lockStatus, lockMessage, null);
-                        }
-                    } catch (Exception e) {
-                        Log.e(TAG, "Handshake parse error: " + e.getMessage());
-                    } finally {
-                        response.close();
-                    }
+                public void onFailure(Context ctx, String error) {
+                    Log.w(TAG, "Handshake failed: " + error);
                 }
             });
+
         } catch (Exception e) {
             Log.e(TAG, "Handshake build error: " + e.getMessage());
         }
@@ -111,7 +103,10 @@ public class ApiClient {
 
     public static void sendHeartbeat(final Context context, Double latitude, Double longitude) {
         String imei = getDeviceImei(context);
-        if (imei.isEmpty()) return;
+        if (imei.isEmpty()) {
+            Log.w(TAG, "Heartbeat skipped: IMEI is empty");
+            return;
+        }
 
         try {
             SharedPreferences prefs = context.getSharedPreferences("kistiguard_prefs", Context.MODE_PRIVATE);
@@ -134,74 +129,157 @@ public class ApiClient {
                     .addHeader("Accept", "application/json")
                     .build();
 
-            client.newCall(request).enqueue(new Callback() {
+            executeWithRetry(context, request, "Heartbeat", new ApiCallback() {
                 @Override
-                public void onFailure(Call call, IOException e) {
-                    Log.e(TAG, "Heartbeat failed: " + e.getMessage());
+                public void onSuccess(Context ctx, JSONObject json) {
+                    handleServerResponse(ctx, json);
                 }
 
                 @Override
-                public void onResponse(Call call, Response response) throws IOException {
-                    try {
-                        String respStr = response.body() != null ? response.body().string() : "";
-                        if (response.isSuccessful() && !respStr.isEmpty()) {
-                            JSONObject json = new JSONObject(respStr);
-                            String lockStatus = json.optString("lock_status", "unlocked");
-                            String lockMessage = json.optString("lock_message", "");
-                            String lockImageUrl = json.isNull("lock_image_url") ? null : json.optString("lock_image_url", null);
-                            String offlineCode = json.optString("offline_unlock_code", "");
-                            String shopName = json.optString("shop_name", "");
-                            String shopPhone = json.optString("shop_phone", "");
-
-                            SharedPreferences.Editor editor = prefs.edit();
-                            if (!offlineCode.isEmpty()) editor.putString("offline_unlock_code", offlineCode);
-                            if (!shopName.isEmpty()) editor.putString("shop_name", shopName);
-                            if (!shopPhone.isEmpty()) editor.putString("shop_phone", shopPhone);
-                            editor.apply();
-
-                            applyServerLockState(context, lockStatus, lockMessage, lockImageUrl);
-                        }
-                    } catch (Exception e) {
-                        Log.e(TAG, "Heartbeat parse error: " + e.getMessage());
-                    } finally {
-                        response.close();
-                    }
+                public void onFailure(Context ctx, String error) {
+                    Log.w(TAG, "Heartbeat failed: " + error);
                 }
             });
+
         } catch (Exception e) {
             Log.e(TAG, "Heartbeat build error: " + e.getMessage());
         }
     }
 
-    private static void applyServerLockState(Context context, String lockStatus, String lockMessage, String lockImageUrl) {
-        SharedPreferences prefs = context.getSharedPreferences("kistiguard_prefs", Context.MODE_PRIVATE);
-        boolean wasLocked = prefs.getBoolean("is_locked", false);
+    /**
+     * Execute request with exponential backoff retry logic
+     */
+    private static void executeWithRetry(final Context context, final Request request,
+                                         final String operationName, final ApiCallback callback) {
+        final int maxRetries = 3;
+        final long baseDelayMs = 1000; // 1 second base delay
 
-        if ("locked".equalsIgnoreCase(lockStatus)) {
-            SharedPreferences.Editor editor = prefs.edit().putBoolean("is_locked", true);
-            if (lockMessage != null && !lockMessage.isEmpty() && !"null".equals(lockMessage)) {
-                editor.putString("lock_message", lockMessage);
-            }
-            if (lockImageUrl != null && !lockImageUrl.isEmpty() && !"null".equals(lockImageUrl)) {
-                editor.putString("lock_image_url", lockImageUrl);
-            }
-            editor.apply();
+        executeAttempt(context, request, operationName, callback, 0, maxRetries, baseDelayMs);
+    }
 
-            if (!wasLocked) {
-                DevicePolicyManager dpm = (DevicePolicyManager) context.getSystemService(Context.DEVICE_POLICY_SERVICE);
-                ComponentName admin = new ComponentName(context, KistiDeviceAdminReceiver.class);
-                if (dpm != null && dpm.isAdminActive(admin)) {
+    private static void executeAttempt(final Context context, final Request request,
+                                       final String operationName, final ApiCallback callback,
+                                       int attempt, int maxRetries, long baseDelayMs) {
+        client.newCall(request).enqueue(new Callback() {
+            @Override
+            public void onFailure(Call call, IOException e) {
+                if (attempt < maxRetries - 1) {
+                    long delay = baseDelayMs * (1L << attempt); // Exponential backoff: 1s, 2s, 4s
+                    Log.w(TAG, operationName + " attempt " + (attempt + 1) + " failed: " + e.getMessage()
+                        + ". Retrying in " + delay + "ms...");
                     try {
-                        dpm.lockNow();
-                    } catch (Exception ignored) {}
+                        Thread.sleep(delay);
+                    } catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
+                    }
+                    executeAttempt(context, request, operationName, callback, attempt + 1, maxRetries, baseDelayMs);
+                } else {
+                    Log.e(TAG, operationName + " failed after " + maxRetries + " attempts: " + e.getMessage());
+                    callback.onFailure(context, e.getMessage());
                 }
             }
 
-            Intent lockIntent = new Intent(context, LockScreenActivity.class);
-            lockIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-            context.startActivity(lockIntent);
+            @Override
+            public void onResponse(Call call, Response response) throws IOException {
+                try {
+                    String respStr = response.body() != null ? response.body().string() : "";
+                    if (response.isSuccessful() && !respStr.isEmpty()) {
+                        JSONObject json = new JSONObject(respStr);
+                        callback.onSuccess(context, json);
+                    } else {
+                        Log.w(TAG, operationName + " returned " + response.code() + ": " + respStr);
+                        if (attempt < maxRetries - 1) {
+                            long delay = baseDelayMs * (1L << attempt);
+                            Thread.sleep(delay);
+                            executeAttempt(context, request, operationName, callback, attempt + 1, maxRetries, baseDelayMs);
+                        } else {
+                            callback.onFailure(context, "Server returned " + response.code());
+                        }
+                    }
+                } catch (Exception e) {
+                    Log.e(TAG, operationName + " parse error: " + e.getMessage());
+                    callback.onFailure(context, "Parse error: " + e.getMessage());
+                } finally {
+                    response.close();
+                }
+            }
+        });
+    }
+
+    /**
+     * Handle server response for both handshake and heartbeat
+     * Centralized lock state handling to prevent duplicate lockNow() calls
+     */
+    private static void handleServerResponse(Context context, JSONObject json) {
+        String lockStatus = json.optString("lock_status", "unlocked");
+        String lockMessage = json.optString("lock_message", "");
+        String lockImageUrl = json.isNull("lock_image_url") ? null : json.optString("lock_image_url", null);
+        String offlineCode = json.optString("offline_unlock_code", "");
+        String shopName = json.optString("shop_name", "");
+        String shopPhone = json.optString("shop_phone", "");
+
+        SharedPreferences prefs = context.getSharedPreferences("kistiguard_prefs", Context.MODE_PRIVATE);
+        SharedPreferences.Editor editor = prefs.edit();
+        if (!offlineCode.isEmpty()) editor.putString("offline_unlock_code", offlineCode);
+        if (!shopName.isEmpty()) editor.putString("shop_name", shopName);
+        if (!shopPhone.isEmpty()) editor.putString("shop_phone", shopPhone);
+        editor.apply();
+
+        applyServerLockState(context, lockStatus, lockMessage, lockImageUrl);
+    }
+
+    /**
+     * Apply server lock state with debouncing to prevent duplicate lockNow() calls
+     */
+    private static void applyServerLockState(Context context, String lockStatus, String lockMessage, String lockImageUrl) {
+        if ("locked".equalsIgnoreCase(lockStatus)) {
+            // Debounce: prevent multiple lock commands within short time window
+            long now = System.currentTimeMillis();
+            if (isLockCommandInProgress || (now - lastLockCommandTime < LOCK_COMMAND_DEBOUNCE_MS)) {
+                Log.d(TAG, "Lock command debounced - ignoring duplicate");
+                return;
+            }
+
+            isLockCommandInProgress = true;
+            lastLockCommandTime = now;
+
+            try {
+                SharedPreferences prefs = context.getSharedPreferences("kistiguard_prefs", Context.MODE_PRIVATE);
+                boolean wasLocked = prefs.getBoolean("is_locked", false);
+
+                SharedPreferences.Editor editor = prefs.edit().putBoolean("is_locked", true);
+                if (lockMessage != null && !lockMessage.isEmpty() && !"null".equals(lockMessage)) {
+                    editor.putString("lock_message", lockMessage);
+                }
+                if (lockImageUrl != null && !lockImageUrl.isEmpty() && !"null".equals(lockImageUrl)) {
+                    editor.putString("lock_image_url", lockImageUrl);
+                }
+                editor.apply();
+
+                if (!wasLocked) {
+                    // Only call lockNow() if not already locked
+                    DevicePolicyManager dpm = (DevicePolicyManager) context.getSystemService(Context.DEVICE_POLICY_SERVICE);
+                    ComponentName admin = new ComponentName(context, KistiDeviceAdminReceiver.class);
+                    if (dpm != null && dpm.isAdminActive(admin)) {
+                        try {
+                            dpm.lockNow();
+                        } catch (Exception ignored) {}
+                    }
+                }
+
+                // Launch lock screen activity
+                Intent lockIntent = new Intent(context, LockScreenActivity.class);
+                lockIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                context.startActivity(lockIntent);
+
+            } finally {
+                isLockCommandInProgress = false;
+            }
 
         } else if ("unlocked".equalsIgnoreCase(lockStatus)) {
+            SharedPreferences prefs = context.getSharedPreferences("kistiguard_prefs", Context.MODE_PRIVATE);
+            boolean wasLocked = prefs.getBoolean("is_locked", false);
+
             if (wasLocked) {
                 prefs.edit()
                         .putBoolean("is_locked", false)
@@ -213,5 +291,11 @@ public class ApiClient {
             unlockBroadcast.setPackage(context.getPackageName());
             context.sendBroadcast(unlockBroadcast);
         }
+    }
+
+    // Callback interface for async API responses
+    private interface ApiCallback {
+        void onSuccess(Context context, JSONObject json);
+        void onFailure(Context context, String error);
     }
 }

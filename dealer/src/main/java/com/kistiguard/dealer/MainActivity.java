@@ -46,7 +46,8 @@ import java.util.concurrent.Executor;
 
 public class MainActivity extends AppCompatActivity {
 
-    public static final String TARGET_URL = "https://kistiguard.bartamanict.com/dealer";
+    private static final String TARGET_URL_KEY = "target_url";
+    private static final String DEFAULT_TARGET_URL = BuildConfig.BASE_URL;
     private static final int FILE_CHOOSER_REQUEST_CODE = 2001;
     private static final int CAMERA_PERMISSION_REQUEST_CODE = 1001;
     private static final String PREFS_NAME = "kistiguard_dealer_prefs";
@@ -95,7 +96,11 @@ public class MainActivity extends AppCompatActivity {
 
         initWebView();
         checkAndRequestCameraPermission();
-        webView.loadUrl(TARGET_URL);
+        
+        // Load target URL from SharedPreferences or use default
+        SharedPreferences prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        String targetUrl = prefs.getString(TARGET_URL_KEY, DEFAULT_TARGET_URL);
+        webView.loadUrl(targetUrl);
     }
 
     private void checkAndRequestCameraPermission() {
@@ -135,6 +140,7 @@ public class MainActivity extends AppCompatActivity {
         }
 
         webView.addJavascriptInterface(new BiometricBridge(), "AndroidBiometric");
+        webView.addJavascriptInterface(new ConfigBridge(), "AndroidConfig");
 
         webView.setDownloadListener(new DownloadListener() {
             @Override
@@ -350,6 +356,18 @@ public class MainActivity extends AppCompatActivity {
                     }
                 }
             }
+
+            @Override
+            public void onReceivedSslError(WebView view, android.webkit.SslErrorHandler handler, android.net.http.SslError error) {
+                // For production, you should handle SSL errors properly
+                // This is a fallback for development/testing environments
+                if (BuildConfig.DEBUG) {
+                    handler.proceed();
+                } else {
+                    handler.cancel();
+                    showOfflineError();
+                }
+            }
         });
     }
 
@@ -439,6 +457,22 @@ public class MainActivity extends AppCompatActivity {
                             false);
                 }
             });
+        }
+    }
+
+    public class ConfigBridge {
+        @JavascriptInterface
+        public String getTargetUrl() {
+            SharedPreferences prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+            return prefs.getString(TARGET_URL_KEY, DEFAULT_TARGET_URL);
+        }
+
+        @JavascriptInterface
+        public void setTargetUrl(String url) {
+            if (url == null || url.trim().isEmpty()) return;
+            SharedPreferences prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+            prefs.edit().putString(TARGET_URL_KEY, url.trim()).apply();
+            runOnUiThread(() -> webView.loadUrl(url.trim()));
         }
     }
 

@@ -12,18 +12,23 @@ import android.location.Location;
 import android.location.LocationManager;
 import android.os.Build;
 import android.os.Handler;
-import android.os.IBinder;
 import android.os.Looper;
+import android.util.Log;
+
+import androidx.annotation.NonNull;
 import androidx.core.app.NotificationCompat;
 import androidx.core.content.ContextCompat;
+
+import com.kistiguard.client.BuildConfig;
 import com.kistiguard.client.KistiGuardApp;
 import com.kistiguard.client.ui.LockScreenActivity;
 
 public class HeartbeatService extends Service {
 
+    private static final String TAG = "HeartbeatService";
     private Handler handler;
     private Runnable runnable;
-    private static final long CHECK_INTERVAL_MS = 30000; // Sync with server every 30s
+    private boolean isRunning = false;
 
     @Override
     public void onCreate() {
@@ -45,18 +50,28 @@ public class HeartbeatService extends Service {
                 startForeground(101, notification);
             }
         } catch (Exception e) {
-            e.printStackTrace();
+            Log.e(TAG, "startForeground failed: " + e.getMessage());
         }
 
         // Initial handshake to sync FCM token and device state immediately
         ApiClient.sendHandshake(getApplicationContext());
 
+        // Use configurable interval from BuildConfig (default 30 seconds)
+        final long checkIntervalMs = BuildConfig.HEARTBEAT_INTERVAL_SECONDS * 1000L;
+
         runnable = new Runnable() {
             @Override
             public void run() {
+                if (isRunning) return; // Prevent overlapping executions
+                isRunning = true;
+
                 checkLockStatus();
                 pingServerHeartbeat();
-                handler.postDelayed(this, CHECK_INTERVAL_MS);
+
+                isRunning = false;
+                if (handler != null && runnable != null) {
+                    handler.postDelayed(this, checkIntervalMs);
+                }
             }
         };
         handler.post(runnable);
@@ -72,7 +87,7 @@ public class HeartbeatService extends Service {
             try {
                 startActivity(lockIntent);
             } catch (Exception e) {
-                e.printStackTrace();
+                Log.e(TAG, "Failed to start LockScreenActivity: " + e.getMessage());
             }
         }
     }
@@ -107,7 +122,7 @@ public class HeartbeatService extends Service {
     }
 
     @Override
-    public IBinder onBind(Intent intent) {
+    public android.os.IBinder onBind(Intent intent) {
         return null;
     }
 

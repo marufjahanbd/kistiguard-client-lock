@@ -2,8 +2,6 @@ package com.kistiguard.client.ui;
 
 import android.app.Activity;
 import android.content.Intent;
-import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -13,11 +11,13 @@ import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.ImageView;
 import android.widget.TextView;
-import com.kistiguard.client.R;
 
-import java.io.InputStream;
-import java.net.HttpURLConnection;
-import java.net.URL;
+import androidx.annotation.NonNull;
+
+import com.bumptech.glide.Glide;
+import com.bumptech.glide.load.resource.bitmap.RoundedCorners;
+import com.bumptech.glide.request.RequestOptions;
+import com.kistiguard.client.R;
 
 public class PromoPopupActivity extends Activity {
 
@@ -101,29 +101,24 @@ public class PromoPopupActivity extends Activity {
             finish();
         });
 
-        // Load banner image on background thread
+        // Load banner image using Glide (efficient, with timeout & error handling)
         if (imageUrl != null && !imageUrl.isEmpty()) {
-            new Thread(() -> {
-                try {
-                    URL url = new URL(imageUrl);
-                    HttpURLConnection connection = (HttpURLConnection) url.openConnection();
-                    connection.setDoInput(true);
-                    connection.connect();
-                    InputStream input = connection.getInputStream();
-                    final Bitmap bitmap = BitmapFactory.decodeStream(input);
-                    runOnUiThread(() -> {
-                        if (bitmap != null) {
-                            ivBanner.setImageBitmap(bitmap);
-                            ivBanner.setVisibility(View.VISIBLE);
-                        }
-                    });
-                } catch (Exception e) {
-                    e.printStackTrace();
-                }
-            }).start();
+            RequestOptions options = new RequestOptions()
+                .placeholder(android.R.drawable.ic_menu_gallery)
+                .error(android.R.drawable.ic_menu_report_image)
+                .transform(new RoundedCorners(16))
+                .timeout(10000); // 10 second timeout
+
+            Glide.with(this)
+                .load(imageUrl)
+                .apply(options)
+                .into(ivBanner);
+            ivBanner.setVisibility(View.VISIBLE);
+        } else {
+            ivBanner.setVisibility(View.GONE);
         }
 
-        // 5-Second Auto-Dismiss Countdown
+        // Auto-Dismiss Countdown
         long totalMillis = (long) durationSeconds * 1000;
         countDownTimer = new CountDownTimer(totalMillis, 1000) {
             @Override

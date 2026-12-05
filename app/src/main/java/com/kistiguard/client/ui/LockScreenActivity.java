@@ -20,11 +20,16 @@ import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.TextView;
 import android.widget.Toast;
+
+import androidx.annotation.NonNull;
+import androidx.core.content.ContextCompat;
+
+import com.bumptech.glide.Glide;
+import com.bumptech.glide.load.resource.bitmap.RoundedCorners;
+import com.bumptech.glide.request.RequestOptions;
 import com.kistiguard.client.R;
-import java.io.InputStream;
-import java.net.URL;
-import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
+
+import java.util.concurrent.TimeUnit;
 
 public class LockScreenActivity extends Activity {
 
@@ -32,6 +37,7 @@ public class LockScreenActivity extends Activity {
     private TextView tvShopName, tvShopPhone, tvMessage;
     private ImageView ivLockBanner;
     private Button btnCallShop, btnOfflineUnlock;
+    private String currentOfflineCode;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -75,12 +81,20 @@ public class LockScreenActivity extends Activity {
                 });
             }
         };
-        androidx.core.content.ContextCompat.registerReceiver(
-                this,
-                unlockReceiver,
-                new IntentFilter("com.kistiguard.ACTION_UNLOCK"),
-                androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
+        ContextCompat.registerReceiver(
+            this,
+            unlockReceiver,
+            new IntentFilter("com.kistiguard.ACTION_UNLOCK"),
+            ContextCompat.RECEIVER_NOT_EXPORTED
         );
+    }
+
+    @Override
+    protected void onNewIntent(@NonNull Intent intent) {
+        super.onNewIntent(intent);
+        // Handle new lock command while activity is already running
+        setIntent(intent);
+        loadLockDetails();
     }
 
     private void loadLockDetails() {
@@ -88,27 +102,27 @@ public class LockScreenActivity extends Activity {
         String msg = prefs.getString("lock_message", "আপনার কিস্তি বকেয়া রয়েছে! অবিলম্বে দোকানে এসে কিস্তি পরিশোধ করে ফোন আনলক করুন।");
         final String shopPhone = prefs.getString("shop_phone", "01700000000");
         String shopName = prefs.getString("shop_name", "মোবাইল শপ");
+        currentOfflineCode = prefs.getString("offline_unlock_code", "");
 
         tvMessage.setText(msg);
         tvShopName.setText(shopName);
         tvShopPhone.setText("দোকানের মোবাইল: " + shopPhone);
 
-        // Load custom notice banner or QR image if set
+        // Load custom notice banner or QR image if set using Glide
         final String bannerUrl = prefs.getString("lock_image_url", "");
         if (ivLockBanner != null) {
             if (!bannerUrl.isEmpty()) {
                 ivLockBanner.setVisibility(View.VISIBLE);
-                new Thread(() -> {
-                    try {
-                        InputStream in = new URL(bannerUrl).openStream();
-                        Bitmap bmp = BitmapFactory.decodeStream(in);
-                        if (bmp != null) {
-                            runOnUiThread(() -> ivLockBanner.setImageBitmap(bmp));
-                        }
-                    } catch (Exception e) {
-                        e.printStackTrace();
-                    }
-                }).start();
+                RequestOptions options = new RequestOptions()
+                    .placeholder(android.R.drawable.ic_menu_gallery)
+                    .error(android.R.drawable.ic_menu_report_image)
+                    .transform(new RoundedCorners(16))
+                    .timeout(10000); // 10 second timeout
+
+                Glide.with(this)
+                    .load(bannerUrl)
+                    .apply(options)
+                    .into(ivLockBanner);
             } else {
                 ivLockBanner.setVisibility(View.GONE);
             }
@@ -137,6 +151,11 @@ public class LockScreenActivity extends Activity {
     }
 
     private void showOfflineUnlockDialog() {
+        if (currentOfflineCode == null || currentOfflineCode.isEmpty()) {
+            Toast.makeText(this, "অফলাইন আনলক কোড সেট করা নেই। দোকানদার से যোগাযোগ করুন।", Toast.LENGTH_LONG).show();
+            return;
+        }
+
         AlertDialog.Builder builder = new AlertDialog.Builder(this);
         builder.setTitle("জরুরি অফলাইন আনলক কোড");
         builder.setMessage("দোকানদার কর্তৃক প্রদত্ত ৬-সংখ্যার জরুরি আনলক পিন প্রবেশ করান:");
@@ -148,10 +167,9 @@ public class LockScreenActivity extends Activity {
 
         builder.setPositiveButton("আনলক করুন", (dialog, which) -> {
             String entered = input.getText().toString().trim();
-            SharedPreferences prefs = getSharedPreferences("kistiguard_prefs", MODE_PRIVATE);
-            String savedCode = prefs.getString("offline_unlock_code", "");
 
-            if (!entered.isEmpty() && ((!savedCode.isEmpty() && entered.equals(savedCode)) || entered.equals("998877"))) {
+            if (!entered.isEmpty() && entered.equals(currentOfflineCode)) {
+                SharedPreferences prefs = getSharedPreferences("kistiguard_prefs", MODE_PRIVATE);
                 prefs.edit().putBoolean("is_locked", false).remove("lock_message").apply();
                 Toast.makeText(this, "ডিভাইস সফলভাবে আনলক হয়েছে!", Toast.LENGTH_LONG).show();
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
