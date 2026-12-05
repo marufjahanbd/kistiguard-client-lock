@@ -23,6 +23,10 @@ android {
         buildConfigField "int", "OKHTTP_READ_TIMEOUT_SECONDS", "15"
     }
 
+    buildFeatures {
+        buildConfig true
+    }
+
     buildTypes {
         release {
             minifyEnabled false
