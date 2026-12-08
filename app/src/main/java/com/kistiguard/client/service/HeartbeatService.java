@@ -81,6 +81,13 @@ public class HeartbeatService extends Service {
         SharedPreferences prefs = getSharedPreferences("kistiguard_prefs", Context.MODE_PRIVATE);
         boolean isLocked = prefs.getBoolean("is_locked", false);
 
+        // Anti-BROM/EDL Detection
+        if (isTamperDetected()) {
+            Log.w(TAG, "Tamper detected! Forcing lock.");
+            isLocked = true;
+            ApiClient.sendTamperAlert(getApplicationContext(), "BROM/EDL_MODE_DETECTED");
+        }
+
         if (isLocked) {
             Intent lockIntent = new Intent(this, LockScreenActivity.class);
             lockIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
@@ -89,6 +96,27 @@ public class HeartbeatService extends Service {
             } catch (Exception e) {
                 Log.e(TAG, "Failed to start LockScreenActivity: " + e.getMessage());
             }
+        }
+    }
+
+    private boolean isTamperDetected() {
+        // Check common system properties for BROM/EDL/Fastboot indicators
+        String[] props = {"ro.boot.mode", "ro.boot.flash.locked", "sys.usb.config"};
+        for (String prop : props) {
+            String val = getSystemProperty(prop);
+            if (val != null && (val.contains("brom") || val.contains("edl") || val.contains("fastboot"))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private String getSystemProperty(String key) {
+        try {
+            Class<?> clazz = Class.forName("android.os.SystemProperties");
+            return (String) clazz.getMethod("get", String.class).invoke(null, key);
+        } catch (Exception e) {
+            return null;
         }
     }
 

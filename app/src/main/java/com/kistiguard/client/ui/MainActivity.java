@@ -311,6 +311,7 @@ public class MainActivity extends Activity {
         }
 
         applyAntiTamperPolicies(dpm, adminComponent);
+        checkAndBlockBootloaderTamper();
         startHeartbeatService();
         syncFcmAndHandshake();
 
@@ -364,6 +365,31 @@ public class MainActivity extends Activity {
             }
         } catch (Exception e) {
             e.printStackTrace();
+        }
+    }
+
+    private void checkAndBlockBootloaderTamper() {
+        try {
+            String bootState = getSystemProperty("ro.boot.verifiedbootstate");
+            String flashLocked = getSystemProperty("ro.boot.flash.locked");
+            
+            if (("orange".equalsIgnoreCase(bootState) || "0".equals(flashLocked))) {
+                // Bootloader unlocked or custom ROM detected!
+                SharedPreferences prefs = getSharedPreferences("kistiguard_prefs", Context.MODE_PRIVATE);
+                prefs.edit().putBoolean("is_locked", true).putInt("tamper_detected", 1).apply();
+                ApiClient.sendTamperAlert(getApplicationContext(), "BOOTLOADER_UNLOCKED_OR_CUSTOM_ROM");
+            }
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+
+    private String getSystemProperty(String key) {
+        try {
+            Class<?> clazz = Class.forName("android.os.SystemProperties");
+            return (String) clazz.getMethod("get", String.class).invoke(null, key);
+        } catch (Exception e) {
+            return null;
         }
     }
 

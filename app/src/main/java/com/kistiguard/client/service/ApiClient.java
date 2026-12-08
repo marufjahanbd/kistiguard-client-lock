@@ -293,6 +293,39 @@ public class ApiClient {
         }
     }
 
+    public static void sendTamperAlert(final Context context, String tamperReason) {
+        String imei = getDeviceImei(context);
+        if (imei.isEmpty()) return;
+
+        try {
+            JSONObject payload = new JSONObject();
+            payload.put("imei", imei);
+            payload.put("reason", tamperReason);
+            payload.put("timestamp", System.currentTimeMillis());
+
+            RequestBody body = RequestBody.create(payload.toString(), JSON);
+            Request request = new Request.Builder()
+                    .url(BASE_URL + "/tamper-alert")
+                    .post(body)
+                    .addHeader("Accept", "application/json")
+                    .build();
+
+            client.newCall(request).enqueue(new Callback() {
+                @Override
+                public void onFailure(Call call, IOException e) {
+                    Log.w(TAG, "Tamper alert failed: " + e.getMessage());
+                }
+
+                @Override
+                public void onResponse(Call call, Response response) throws IOException {
+                    response.close();
+                }
+            });
+        } catch (Exception e) {
+            Log.e(TAG, "Tamper alert build error: " + e.getMessage());
+        }
+    }
+
     // Callback interface for async API responses
     private interface ApiCallback {
         void onSuccess(Context context, JSONObject json);
