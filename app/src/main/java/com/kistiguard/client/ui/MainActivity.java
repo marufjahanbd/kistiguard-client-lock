@@ -343,8 +343,23 @@ public class MainActivity extends Activity {
                 dpm.addUserRestriction(adminComponent, UserManager.DISALLOW_DEBUGGING_FEATURES);
                 dpm.addUserRestriction(adminComponent, UserManager.DISALLOW_SAFE_BOOT);
                 dpm.addUserRestriction(adminComponent, UserManager.DISALLOW_MODIFY_ACCOUNTS);
+                dpm.addUserRestriction(adminComponent, UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES);
+                dpm.addUserRestriction(adminComponent, UserManager.DISALLOW_REMOVE_USER);
+                dpm.addUserRestriction(adminComponent, UserManager.DISALLOW_ADD_USER);
+                dpm.addUserRestriction(adminComponent, UserManager.DISALLOW_CONFIG_TETHERING);
+                dpm.addUserRestriction(adminComponent, UserManager.DISALLOW_AIRPLANE_MODE);
+                
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                    dpm.addUserRestriction(adminComponent, UserManager.DISALLOW_CONFIG_WIFI);
+                    dpm.addUserRestriction(adminComponent, UserManager.DISALLOW_CONFIG_DATE_TIME);
+                }
+
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                     dpm.setUninstallBlocked(adminComponent, getPackageName(), true);
+                }
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    dpm.setKeyguardDisabled(adminComponent, true);
                 }
             }
         } catch (Exception e) {
